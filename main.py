@@ -140,7 +140,7 @@ JUDGE = (
 
 @app.get("/")
 def home():
-    return FileResponse(Path(__file__).with_name("chat.html"))
+    return FileResponse(Path(__file__).with_name("app.html"))
 
 
 @app.get("/check")
