@@ -1,0 +1,147 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Jobs</title>
+<style>
+  body { font-family: system-ui; max-width: 900px; margin: auto; padding: 16px; line-height: 1.5; }
+  input, textarea, select { box-sizing: border-box; width: 100%; padding: 8px; margin: 4px 0; }
+  input[type=checkbox] { width: auto; }
+  button { background: #1d4ed8; color: white; border: 0; border-radius: 6px; padding: 8px 14px; margin: 4px 4px 4px 0; }
+  .card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin: 10px 0; }
+  .have { color: #15803d; } .miss { color: #b45309; }
+</style>
+<a href="/">Career report</a>
+<h1>Jobs and Internships</h1>
+<button onclick="show('find')">Discover</button>
+<button onclick="show('track')">Tracker</button>
+
+<div class="card">
+  <b>Your resume</b>
+  <input type="file" id="file" accept=".pdf,.docx">
+  <textarea id="resume" rows="4" placeholder="Resume text. Delete your name and address."></textarea>
+  <label><input type="checkbox" id="consent"> Send resume text to the AI services. Free tiers may store or use it.</label>
+  <button id="find_skills">Detect skills</button>
+  <input id="skills" placeholder="Your skills, separated by commas (editable)">
+  <div id="msg"></div>
+</div>
+
+<div id="find">
+  <input id="search" placeholder="Search role, location or category">
+  <details class="card"><summary>Add a real job</summary>
+    <input id="company" placeholder="Company"><input id="role" placeholder="Role">
+    <input id="location" placeholder="Location"><input id="category" placeholder="Category">
+    <input id="deadline" type="date"><input id="need" placeholder="Required skills, comma separated">
+    <input id="eligibility" placeholder="Eligibility"><input id="url" placeholder="Official apply link (https://...)">
+    <button id="add">Add job</button>
+  </details>
+  <div id="list"></div>
+</div>
+<div id="detail"></div>
+<div id="track"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const keys = ["company", "role", "location", "category", "deadline", "need", "eligibility", "url"];
+let jobs = JSON.parse(localStorage.getItem("jobs") || "null") || [
+  { company: "Sample Co (demo)", role: "Frontend Intern", location: "Chennai", category: "Web", deadline: "2027-01-31", need: "React, JavaScript, CSS", eligibility: "Demo listing", url: "" },
+  { company: "Demo Labs (demo)", role: "Data Analyst Intern", location: "Remote", category: "Data", deadline: "2027-02-15", need: "Python, SQL, Excel", eligibility: "Demo listing", url: "" }
+];
+$("skills").value = localStorage.getItem("skills") || "";
+
+function save() {
+  localStorage.setItem("jobs", JSON.stringify(jobs));
+  localStorage.setItem("skills", $("skills").value);
+}
+function el(parent, tag, text = "", props = {}) {
+  return parent.appendChild(Object.assign(document.createElement(tag), { textContent: text, ...props }));
+}
+const split = s => s.split(",").map(x => x.trim()).filter(Boolean);
+function match(job) {
+  const mine = split($("skills").value).map(x => x.toLowerCase());
+  const need = split(job.need);
+  const have = need.filter(x => mine.includes(x.toLowerCase()));
+  const miss = need.filter(x => !have.includes(x));
+  return { have, miss, total: need.length, score: need.length ? Math.round(100 * have.length / need.length) : 0 };
+}
+function card(parent, job) {
+  const box = el(parent, "div", "", { className: "card" });
+  el(box, "b", `${job.role} at ${job.company}`);
+  el(box, "div", `${job.location} | Deadline: ${job.deadline || "not given"} | Match: ${match(job).score}%`);
+  el(box, "button", "View", { onclick: () => open_(job) });
+  return box;
+}
+function list() {
+  $("list").replaceChildren();
+  const q = $("search").value.toLowerCase();
+  jobs.filter(j => `${j.role} ${j.location} ${j.category}`.toLowerCase().includes(q))
+    .forEach(j => card($("list"), j));
+}
+function show(name) {
+  $("detail").replaceChildren();
+  $("find").hidden = name !== "find";
+  $("track").hidden = name !== "track";
+  if (name === "find") return list();
+  $("track").replaceChildren();
+  for (const status of ["Pending", "Applied", "Shortlisted", "Rejected"]) {
+    el($("track"), "h3", status);
+    jobs.filter(j => j.status === status).forEach(j => card($("track"), j));
+  }
+}
+async function post(url, job) {
+  $("msg").textContent = "Working...";
+  const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ resume: $("resume").value, job, consent: $("consent").checked }) });
+  const data = await res.json();
+  $("msg").textContent = res.ok ? "Done" : "Error: " + JSON.stringify(data.detail);
+  return res.ok ? data.text : null;
+}
+function open_(job) {
+  $("find").hidden = $("track").hidden = true;
+  const d = $("detail");
+  d.replaceChildren();
+  const m = match(job);
+  el(d, "h2", `${job.role} at ${job.company}`);
+  el(d, "p", "Eligibility: " + (job.eligibility || "not given"));
+  el(d, "p", `Match ${m.score}%: you have ${m.have.length} of ${m.total} required skills.`);
+  el(d, "p", "Matching: " + (m.have.join(", ") || "none"), { className: "have" });
+  el(d, "p", "Missing: " + (m.miss.join(", ") || "none"), { className: "miss" });
+  const letter = el(d, "textarea", "", { rows: 12, value: job.letter || "", placeholder: "Cover letter and answers" });
+  letter.oninput = () => { job.letter = letter.value; save(); };
+  el(d, "button", "Write draft", { onclick: async () => {
+    const text = await post("/draft", JSON.stringify(job));
+    if (text) { letter.value = job.letter = text; save(); }
+  } });
+  el(d, "p", "Before applying: check your resume, eligibility, deadline and letter.");
+  el(d, "button", "Open company website", { onclick: () => {
+    if (/^https?:\/\//.test(job.url)) window.open(job.url, "_blank");
+    else $("msg").textContent = "This job has no official link.";
+  } });
+  el(d, "p", "Status:");
+  const status = el(d, "select");
+  ["", "Pending", "Applied", "Shortlisted", "Rejected"].forEach(s => el(status, "option", s || "Not tracked", { value: s }));
+  status.value = job.status || "";
+  status.onchange = () => { job.status = status.value; save(); };
+}
+$("file").onchange = async () => {
+  const form = new FormData();
+  form.append("file", $("file").files[0]);
+  const res = await fetch("/resume", { method: "POST", body: form });
+  const data = await res.json();
+  if (res.ok) $("resume").value = data.text;
+  else $("msg").textContent = data.detail;
+};
+$("find_skills").onclick = async () => {
+  const text = await post("/skills", "");
+  if (text) { $("skills").value = text; save(); list(); }
+};
+$("skills").oninput = () => { save(); list(); };
+$("search").oninput = list;
+$("add").onclick = () => {
+  const job = Object.fromEntries(keys.map(k => [k, $(k).value.trim()]));
+  if (!job.role || !job.company) return $("msg").textContent = "Enter the company and role.";
+  jobs.push(job);
+  save();
+  list();
+};
+show("find");
+</script>

@@ -1,0 +1,81 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>InternPilot AI</title>
+<style>
+  body { font-family: system-ui; max-width: 800px; margin: auto; padding: 16px; line-height: 1.5; }
+  input, textarea, select { box-sizing: border-box; width: 100%; padding: 8px; margin: 4px 0; }
+  input[type=checkbox] { width: auto; }
+  button { background: #1d4ed8; color: white; border: 0; border-radius: 6px; padding: 8px 14px; }
+  pre { white-space: pre-wrap; font: inherit; }
+  .card { border: 1px solid #ccc; border-radius: 8px; padding: 12px; margin: 10px 0; }
+</style>
+<a href="/">Profile report</a> | <a href="/jobs">Applications and tracker</a>
+<h1>InternPilot AI</h1>
+
+<h2>Career discovery</h2>
+<textarea id="resume" rows="6" placeholder="Paste resume text. Remove your name and address."></textarea>
+<select id="mode"><option value="passion">Passion mode</option><option value="earning">Earning mode</option></select>
+<input id="goal" placeholder="Dream career and timeline">
+<input id="place" placeholder="Your city">
+<label><input type="checkbox" id="consent"> Send this to the AI services. Free tiers may store or use it.</label>
+<button id="go">Run debate</button>
+<div id="out"></div>
+
+<h2>Live jobs</h2>
+<select id="source"><option value="greenhouse">Greenhouse</option><option value="lever">Lever</option></select>
+<input id="company" placeholder="Company ID from its job board web address">
+<input id="q" placeholder="Role keyword">
+<input id="loc" placeholder="Location (or Remote)">
+<button id="search">Search</button>
+<div id="list"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+function el(parent, tag, text = "", props = {}) {
+  return parent.appendChild(Object.assign(document.createElement(tag), { textContent: text, ...props }));
+}
+async function get(url, options, box) {
+  box.textContent = "Working...";
+  try {
+    const res = await fetch(url, options);
+    const data = await res.json();
+    if (!res.ok) throw new Error(JSON.stringify(data.detail));
+    box.textContent = "";
+    return data;
+  } catch (e) {
+    box.textContent = "Error: " + e.message;
+  }
+}
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  const data = await get("/career-report", { method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ resume: $("resume").value, mode: $("mode").value, goal: $("goal").value,
+      location: $("place").value, consent: $("consent").checked }) }, $("out"));
+  $("go").disabled = false;
+  if (!data) return;
+  for (const [title, text] of [["Judge's verdict", data.verdict], ["Career Advocate", data.advocate], ["Critical Analyst", data.critic]]) {
+    const box = el($("out"), "div", "", { className: "card" });
+    el(box, "h3", title);
+    el(box, "pre", text.replace(/\*\*|^#+ /gm, ""));
+  }
+};
+$("search").onclick = async () => {
+  const params = new URLSearchParams({ source: $("source").value, company: $("company").value.trim(), q: $("q").value, location: $("loc").value });
+  const found = await get("/live?" + params, {}, $("list"));
+  if (!found) return;
+  if (!found.length) $("list").textContent = "No matching openings.";
+  for (const job of found) {
+    const box = el($("list"), "div", "", { className: "card" });
+    el(box, "b", job.role);
+    el(box, "div", `${job.location} | Listed ${job.age ?? "unknown"} days ago. Hiring status not verified.`);
+    el(box, "a", "Official page", { href: job.url, target: "_blank" });
+    el(box, "button", "Save to tracker", { onclick: e => {
+      const saved = JSON.parse(localStorage.getItem("jobs") || "[]");
+      saved.push({ company: $("company").value.trim(), role: job.role, location: job.location, category: "", deadline: "", need: "", eligibility: "", url: job.url, status: "Pending" });
+      localStorage.setItem("jobs", JSON.stringify(saved));
+      e.target.textContent = "Saved";
+    } });
+  }
+};
+</script>

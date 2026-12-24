@@ -1,0 +1,108 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Nexora</title>
+<style>
+  body { font-family: system-ui; max-width: 720px; margin: 24px auto; padding: 0 16px; }
+  fieldset { margin: 14px 0; border-radius: 8px; }
+  label { display: block; margin: 8px 0 2px; }
+  input:not([type=checkbox]):not([type=radio]), textarea, select { width: 100%; box-sizing: border-box; padding: 8px; }
+  button { padding: 10px 18px; margin: 6px 0; }
+  #out { white-space: pre-wrap; line-height: 1.5; }
+</style>
+<h1>Nexora</h1>
+<p>Every question is optional. Nexora does not save your answers.</p>
+<div id="form"></div>
+<fieldset><legend>Resume (PDF or DOCX)</legend>
+  <input type="file" id="file" accept=".pdf,.docx">
+  <textarea id="resume" rows="5" placeholder="Resume text appears here. Delete anything private."></textarea>
+</fieldset>
+<label><input type="checkbox" id="consent"> I agree to send my answers and resume text to Google, Groq, OpenRouter and Cloudflare AI services. Free tiers may store or use this data.</label>
+<button id="ask">1. Get follow-up questions</button>
+<div id="extra"></div>
+<button id="go">2. Get my career report</button>
+<div id="out"></div>
+<script>
+const $ = id => document.getElementById(id);
+const fields = ["Target role (preferred job role)", "Expected salary", "Years of experience", "Certifications and skills", "GitHub, LinkedIn or portfolio", "Location (your city, relocation or remote)", "Deal-breakers (night shifts, minimum pay)"];
+const quiz = [
+  ["Which offer would you pick?", "₹25,000 per month for routine work", "₹12,000 per month for work you have wanted to try"],
+  ["You have a free month. What would you do?", "Take up paid short-term work", "Build a project or learn something you are curious about"],
+  ["Which company would you join?", "A well-established company with a fixed role and steady pay", "A small startup with lower pay and many things to learn"],
+  ["What would make you most proud after one year?", "Supporting yourself or your family comfortably", "Becoming really good at something you enjoy"],
+  ["A job pays 40% more but is outside your field. What would you do?", "Accept it", "Stay in your field", "Accept it for a while and return later"],
+  ["A role you like is in another city and most of the pay goes on living costs. Would you take it?", "Yes, for the experience", "No, I need to save money", "Only if it is remote"],
+  ["Which would you check first in a job post?", "Salary and benefits", "Daily work and tools used", "Timings and location"],
+  ["When do you need to start earning?", "As soon as possible", "Within a year", "I can focus on learning for now"]
+];
+
+function add(parent, tag, props = {}) {
+  return parent.appendChild(Object.assign(document.createElement(tag), props));
+}
+function group(title) {
+  const set = add($("form"), "fieldset");
+  add(set, "legend", { textContent: title });
+  return set;
+}
+const details = group("Your details");
+for (const q of fields) {
+  add(details, "label", { textContent: q });
+  add(details, "input").dataset.q = q;
+}
+quiz.forEach(([q, ...options], n) => {
+  const set = group(`Q${n + 1}. ${q}`);
+  options.forEach((text, i) => {
+    const label = add(set, "label");
+    const radio = add(label, "input", { type: "radio", name: "q" + n, value: text });
+    radio.dataset.mcq = q;
+    label.append(` ${"ABC"[i]}) ${text}`);
+  });
+});
+
+function body() {
+  const profile = {};
+  document.querySelectorAll("[data-q]").forEach(i => { if (i.value.trim()) profile[i.dataset.q] = i.value.trim(); });
+  document.querySelectorAll("[data-mcq]:checked").forEach(i => profile[i.dataset.mcq] = i.value);
+  const followups = [...document.querySelectorAll("[data-f]")]
+    .filter(i => i.value.trim()).map(i => i.dataset.f + " " + i.value).join("\n");
+  return JSON.stringify({ profile, resume: $("resume").value, followups, consent: $("consent").checked });
+}
+async function call(url, options) {
+  $("out").textContent = "Working...";
+  $("ask").disabled = $("go").disabled = true;
+  try {
+    const res = await fetch(url, options);
+    const data = await res.json();
+    if (!res.ok) throw new Error(JSON.stringify(data.detail));
+    $("out").textContent = "";
+    return data;
+  } catch (e) {
+    $("out").textContent = "Error: " + e.message;
+  } finally {
+    $("ask").disabled = $("go").disabled = false;
+  }
+}
+const json = () => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: body() });
+
+$("file").onchange = async () => {
+  if (!$("file").files[0]) return;
+  const form = new FormData();
+  form.append("file", $("file").files[0]);
+  const data = await call("/resume", { method: "POST", body: form });
+  if (data) $("resume").value = data.text;
+};
+$("ask").onclick = async () => {
+  const data = await call("/followup", json());
+  if (!data) return;
+  $("extra").replaceChildren();
+  for (const q of data.questions) {
+    add($("extra"), "label", { textContent: q });
+    add($("extra"), "input").dataset.f = q;
+  }
+};
+$("go").onclick = async () => {
+  const data = await call("/analyze", json());
+  if (data) $("out").textContent =
+    data.answer.replace(/\*\*|^#+ /gm, "") + "\n\nReviewed by: " + data.reviewers.join(", ");
+};
+</script>

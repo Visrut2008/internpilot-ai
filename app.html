@@ -1,0 +1,233 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Career Intelligence</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; background: #F4F6FA; color: #101B35; font: 16px/1.55 Aptos, 'Segoe UI', system-ui, sans-serif; }
+  nav { position: sticky; top: 0; height: 100vh; background: #101B35; color: #fff; padding: 28px 16px; display: flex; flex-direction: column; gap: 6px; }
+  nav h2 { font-size: 19px; line-height: 1.3; margin: 0 10px 24px; }
+  nav button { background: transparent; color: #C5CEE3; text-align: left; margin: 0; }
+  nav button:hover { background: #1D2A4A; color: #fff; }
+  nav button[aria-current="true"] { background: #2F5FD6; color: #fff; font-weight: 600; }
+  main { width: 100%; max-width: 1060px; margin: 0 auto; padding: 40px 32px; min-width: 0; }
+  [hidden] { display: none !important; }
+  h1 { font-size: 32px; letter-spacing: -0.5px; margin: 0 0 24px; }
+  h3 { margin: 0 0 10px; font-size: 17px; }
+  .card { background: #fff; border: 1px solid #E3E8F2; border-radius: 16px; padding: 24px; margin-bottom: 18px; box-shadow: 0 4px 18px rgba(16, 27, 53, 0.06); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
+  .grid .card { margin: 0; }
+  summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+  label { display: block; margin-bottom: 6px; color: #4C5874; }
+  input, textarea, select { width: 100%; padding: 11px 13px; margin: 6px 0 14px; font: inherit; color: #101B35; background: #fff; border: 1px solid #C9D0DE; border-radius: 10px; }
+  input:focus, textarea:focus, select:focus, button:focus-visible { outline: 3px solid #9DB6F2; outline-offset: 1px; }
+  input[type=radio], input[type=checkbox] { width: auto; margin: 0 10px 0 0; accent-color: #2F5FD6; }
+  label:has(> input[type=radio]) { border: 1px solid #D5DCEA; border-radius: 10px; padding: 12px 14px; margin-top: 8px; cursor: pointer; color: #101B35; }
+  label:has(> input[type=radio]:checked) { border-color: #2F5FD6; background: #EAF0FF; }
+  button { min-height: 44px; padding: 0 20px; border: 0; border-radius: 10px; background: #2F5FD6; color: #fff; font: inherit; font-weight: 600; cursor: pointer; margin: 4px 8px 4px 0; }
+  button:hover { background: #2450BC; }
+  button:disabled { opacity: 0.55; cursor: wait; }
+  .have, .miss { padding: 10px 14px; border-radius: 10px; }
+  .have { background: #E7F7F1; color: #0F6B4E; }
+  .miss { background: #FFF4DF; color: #7A5210; }
+  pre { white-space: pre-wrap; font: inherit; line-height: 1.75; }
+  a { color: #2F5FD6; font-weight: 600; }
+  #msg { position: fixed; right: 20px; bottom: 20px; max-width: 360px; margin: 0; padding: 12px 18px; border-radius: 10px; background: #101B35; color: #fff; z-index: 5; }
+  #msg:empty { display: none; }
+  @media (max-width: 760px) {
+    body { display: block; }
+    nav { position: static; height: auto; flex-direction: row; flex-wrap: wrap; padding: 14px; }
+    nav h2 { width: 100%; margin: 0 0 8px; }
+    main { padding: 24px 16px; }
+  }
+</style>
+<nav><h2>Career Intelligence</h2></nav>
+<main>
+  <p id="msg" role="status"></p>
+  <section id="Dashboard"></section>
+
+  <section id="Profile" hidden>
+    <h1>Build your career profile</h1>
+    <div class="card">
+      <label>Resume (PDF or DOCX)<input type="file" id="file" accept=".pdf,.docx"></label>
+      <textarea id="resume" rows="5" placeholder="Resume text. Delete your name and address."></textarea>
+      <label><input type="checkbox" id="consent">Send my answers and resume to the AI services. Free tiers may store or use them.</label>
+      <button id="detect">Detect skills</button>
+      <label>My skills, separated by commas<input id="skills"></label>
+    </div>
+    <div id="form"></div>
+  </section>
+
+  <section id="My path" hidden>
+    <h1>My path</h1>
+    <button id="ask">Get follow-up questions</button>
+    <button id="go">Get my career report</button>
+    <div id="extra"></div>
+    <pre class="card" id="report">Fill in your profile, then get your report.</pre>
+  </section>
+
+  <section id="Opportunities" hidden>
+    <h1>Opportunities</h1>
+    <details class="card"><summary>Add a job from an official site</summary>
+      <input id="company" placeholder="Company"><input id="role" placeholder="Role">
+      <input id="location" placeholder="Location"><input id="need" placeholder="Required skills, comma separated">
+      <input id="url" placeholder="Official link (https://...)"><button id="addjob">Add job</button>
+    </details>
+    <div id="list" class="grid"></div>
+  </section>
+
+  <section id="Applications" hidden></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const pages = ["Dashboard", "Profile", "My path", "Opportunities", "Applications"];
+const statuses = ["Pending", "Applied", "Shortlisted", "Rejected"];
+let jobs = JSON.parse(localStorage.getItem("jobs") || "[]");
+$("skills").value = localStorage.getItem("skills") || "";
+
+function el(parent, tag, text = "", props = {}) {
+  return parent.appendChild(Object.assign(document.createElement(tag), { textContent: text, ...props }));
+}
+const save = () => { localStorage.setItem("jobs", JSON.stringify(jobs)); localStorage.setItem("skills", $("skills").value); };
+const split = s => (s || "").split(",").map(x => x.trim()).filter(Boolean);
+
+function show(name) {
+  pages.forEach(p => $(p).hidden = p !== name);
+  document.querySelectorAll("nav button").forEach(b => b.setAttribute("aria-current", b.textContent === name));
+  if (name === "Dashboard") dashboard();
+  if (name === "Opportunities") list();
+  if (name === "Applications") tracker();
+}
+pages.forEach(p => el(document.querySelector("nav"), "button", p, { onclick: () => show(p) }));
+
+const fields = ["Target role", "Expected salary", "Years of experience", "Certifications and skills", "GitHub, LinkedIn or portfolio", "Location or remote", "Deal-breakers"];
+const quiz = [
+  ["Which offer would you pick?", "₹25,000 for routine work", "₹12,000 for work you want to try"],
+  ["A free month: what would you do?", "Paid short-term work", "Build or learn something"],
+  ["Which company would you join?", "Established, steady pay", "Startup, lower pay, more learning"],
+  ["Proudest after one year of?", "Supporting yourself or family", "Becoming good at something you enjoy"],
+  ["40% more pay outside your field?", "Accept", "Stay in my field", "Accept for a while"],
+  ["Role in another city, high living costs?", "Yes, for experience", "No, I need to save", "Only if remote"],
+  ["What do you check first in a job post?", "Salary and benefits", "Daily work and tools", "Timings and location"],
+  ["When do you need to start earning?", "As soon as possible", "Within a year", "I can focus on learning"]
+];
+const info = el($("form"), "div", "", { className: "card" });
+fields.forEach(f => el(el(info, "label", f), "input").dataset.q = f);
+quiz.forEach(([q, ...options], n) => {
+  const box = el($("form"), "div", "", { className: "card" });
+  el(box, "h3", q);
+  options.forEach(o => {
+    const label = el(box, "label");
+    el(label, "input", "", { type: "radio", name: "q" + n, value: o }).dataset.mcq = q;
+    label.append(o);
+  });
+});
+
+function match(job) {
+  const mine = split($("skills").value).map(x => x.toLowerCase());
+  const need = split(job.need);
+  const have = need.filter(x => mine.includes(x.toLowerCase()));
+  return { have, miss: need.filter(x => !have.includes(x)), score: need.length ? Math.round(100 * have.length / need.length) : 0 };
+}
+function dashboard() {
+  const d = $("Dashboard");
+  d.replaceChildren();
+  el(d, "h1", "Your career snapshot");
+  const g = el(d, "div", "", { className: "grid" });
+  const card = title => { const c = el(g, "div", "", { className: "card" }); el(c, "h3", title); return c; };
+  el(card("My skills"), "p", $("skills").value || "None added yet", { className: "have" });
+  el(card("Skill gaps in saved jobs"), "p", [...new Set(jobs.flatMap(j => match(j).miss))].join(", ") || "None found", { className: "miss" });
+  el(card("Applications"), "p", statuses.map(s => `${s}: ${jobs.filter(j => j.status === s).length}`).join(" | "));
+  const next = card("Your next step");
+  el(next, "button", "Complete profile", { onclick: () => show("Profile") });
+}
+async function call(url, options) {
+  $("msg").textContent = "Working...";
+  try {
+    const res = await fetch(url, options);
+    const data = await res.json();
+    if (!res.ok) throw new Error(JSON.stringify(data.detail));
+    $("msg").textContent = "Done";
+    setTimeout(() => { if ($("msg").textContent === "Done") $("msg").textContent = ""; }, 3000);
+    return data;
+  } catch (e) {
+    $("msg").textContent = "Error: " + e.message;
+  }
+}
+const send = body => ({ method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+const consent = () => $("consent").checked;
+function profileBody() {
+  const profile = {};
+  document.querySelectorAll("[data-q]").forEach(i => { if (i.value) profile[i.dataset.q] = i.value; });
+  document.querySelectorAll("[data-mcq]:checked").forEach(i => profile[i.dataset.mcq] = i.value);
+  const followups = [...document.querySelectorAll("[data-f]")].map(i => i.dataset.f + " " + i.value).join("\n");
+  return { profile, resume: $("resume").value, followups, consent: consent() };
+}
+$("file").onchange = async () => {
+  const form = new FormData();
+  form.append("file", $("file").files[0]);
+  const data = await call("/resume", { method: "POST", body: form });
+  if (data) $("resume").value = data.text;
+};
+$("detect").onclick = async () => {
+  const data = await call("/skills", send({ resume: $("resume").value, consent: consent() }));
+  if (data) { $("skills").value = data.text; save(); }
+};
+$("skills").oninput = save;
+$("ask").onclick = async () => {
+  const data = await call("/followup", send(profileBody()));
+  if (!data) return;
+  $("extra").replaceChildren();
+  data.questions.forEach(q => el(el($("extra"), "label", q), "input").dataset.f = q);
+};
+$("go").onclick = async () => {
+  $("go").disabled = true;
+  const data = await call("/analyze", send(profileBody()));
+  $("go").disabled = false;
+  if (data) $("report").textContent = data.answer.replace(/\*\*|^#+ /gm, "") + "\n\nReviewed by: " + data.reviewers.join(", ");
+};
+
+function jobCard(parent, job) {
+  const c = el(parent, "div", "", { className: "card" });
+  const m = match(job);
+  el(c, "h3", job.role);
+  el(c, "p", `${job.company} | ${job.location} | Match ${m.score}%`);
+  el(c, "p", "Have: " + (m.have.join(", ") || "none"), { className: "have" });
+  el(c, "p", "Gaps: " + (m.miss.join(", ") || "none"), { className: "miss" });
+  const status = el(c, "select");
+  ["", ...statuses].forEach(s => el(status, "option", s || "Not tracked", { value: s }));
+  status.value = job.status || "";
+  status.onchange = () => { job.status = status.value; save(); if (!$("Applications").hidden) tracker(); };
+  const letter = el(c, "textarea", "", { rows: 5, value: job.letter || "", placeholder: "Cover letter" });
+  letter.oninput = () => { job.letter = letter.value; save(); };
+  el(c, "button", "Write draft", { onclick: async () => {
+    const data = await call("/draft", send({ resume: $("resume").value, job: JSON.stringify(job), consent: consent() }));
+    if (data) { job.letter = letter.value = data.text; save(); }
+  } });
+  if (/^https?:\/\//.test(job.url)) el(c, "a", "Official page", { href: job.url, target: "_blank" });
+}
+function list() {
+  $("list").replaceChildren();
+  if (!jobs.length) el($("list"), "p", "No jobs yet. Add one above.");
+  jobs.forEach(j => jobCard($("list"), j));
+}
+function tracker() {
+  const box = $("Applications");
+  box.replaceChildren();
+  el(box, "h1", "Track your applications");
+  statuses.forEach(s => {
+    el(box, "h3", s);
+    const g = el(box, "div", "", { className: "grid" });
+    jobs.filter(j => j.status === s).forEach(j => jobCard(g, j));
+  });
+}
+$("addjob").onclick = () => {
+  const job = {};
+  ["company", "role", "location", "need", "url"].forEach(k => job[k] = $(k).value.trim());
+  if (!job.company || !job.role) return $("msg").textContent = "Enter company and role.";
+  jobs.push(job);
+  save();
+  list();
+};
+show("Dashboard");
+</script>
